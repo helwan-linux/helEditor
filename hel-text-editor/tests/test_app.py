@@ -271,7 +271,7 @@ def test_rich_to_plain_toggle(win):
     ed.setPlainText("keep text")
     win.toggle_rich_mode(False)
     assert not ed.rich and ed.toPlainText() == "keep text"
-    assert not win.a_bold.isEnabled()
+    assert win.a_bold.isEnabled()   # formatting stays available; it offers to switch back
     win.toggle_rich_mode(True)
     assert ed.rich and win.a_bold.isEnabled()
 
@@ -361,3 +361,48 @@ def test_reopen_with_encoding(win, tmp_path):
     assert ed.encoding == "cp1252" and ed.toPlainText() != "مرحبا"
     win.reopen_with_encoding("cp1256")
     assert ed.toPlainText() == "مرحبا"
+
+
+# ----------------------------------------- regression: printing / formatting
+def test_print_preview_does_not_crash(win):
+    from PyQt5.QtCore import QTimer
+    from PyQt5.QtWidgets import QApplication
+    typed(win.ed, "hello مرحبا\n" * 200)
+    QTimer.singleShot(800, lambda: QApplication.activeModalWidget() and QApplication.activeModalWidget().close())
+    win.print_preview()
+    assert win.ed.toPlainText().startswith("hello")
+
+
+def test_format_enabled_on_opened_plain_file(win, tmp_path):
+    p = write(tmp_path / "one.txt", "single line")
+    ed = win.open_path(p)
+    assert not ed.rich
+    assert win.font_combo.isEnabled() and win.size_combo.isEnabled() and win.a_bold.isEnabled()
+
+
+def test_font_size_on_plain_file_restyles_document(win, tmp_path):
+    ed = win.open_path(write(tmp_path / "one.txt", "single line"))
+    win.size_combo.setEditText("24")
+    win.apply_font_size()
+    assert ed.document().defaultFont().pointSizeF() == 24
+    assert not ed.document().isModified()
+    assert not ed.rich
+
+
+def test_bold_on_plain_file_offers_rich(win, tmp_path):
+    ed = win.open_path(write(tmp_path / "one.txt", "single line"))
+    ed.selectAll()
+    win.set_bold(True)
+    assert ed.rich
+    assert ed.document().begin().begin().fragment().charFormat().fontWeight() >= 75
+
+
+def test_format_word_under_cursor_without_selection(win):
+    ed = win.new_tab(rich=True)
+    ed.setPlainText("alpha beta gamma")
+    c = ed.textCursor(); c.setPosition(8); ed.setTextCursor(c)    # inside "beta"
+    win.set_bold(True)
+    c = ed.textCursor(); c.setPosition(7); c.setPosition(8, c.KeepAnchor)
+    assert c.charFormat().fontWeight() >= 75
+    c.setPosition(0); c.setPosition(1, c.KeepAnchor)
+    assert c.charFormat().fontWeight() < 75

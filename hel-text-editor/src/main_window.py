@@ -5,7 +5,7 @@ import time
 from PyQt5.QtCore import (QDateTime, QFileSystemWatcher, QSettings, QSize, QStandardPaths, Qt,
                           QTimer)
 from PyQt5.QtGui import (QColor, QFont, QIcon, QKeySequence, QPixmap,
-                         QTextCharFormat, QTextListFormat)
+                         QTextCharFormat, QTextCursor, QTextListFormat)
 from PyQt5.QtPrintSupport import QPrintDialog, QPrintPreviewDialog, QPrinter
 from PyQt5.QtWidgets import (QAction, QActionGroup, QApplication, QColorDialog, QComboBox,
                              QDockWidget, QFileDialog, QFontComboBox, QInputDialog, QLabel,
@@ -467,6 +467,14 @@ class MainWindow(QMainWindow):
         self.settings.setValue("view/line_numbers", self.a_line_numbers.isChecked())
         self.settings.setValue("view/word_wrap", self.a_wrap.isChecked())
 
+    def _apply_saved_plain_font(self, ed):
+        fam = self.settings.value("plain/font_family", "", type=str)
+        size = self.settings.value("plain/font_size", 0, type=float)
+        if not ed.rich and fam and size > 0:
+            f = QFont(fam)
+            f.setPointSizeF(size)
+            ed.document().setDefaultFont(f)
+
     def _configure_editor(self, ed):
         ed.set_word_wrap(self.a_wrap.isChecked())
         ed.set_line_numbers(self.a_line_numbers.isChecked() and not ed.rich)
@@ -480,6 +488,7 @@ class MainWindow(QMainWindow):
             n += 1
         ed.untitled_no = n
         self._configure_editor(ed)
+        self._apply_saved_plain_font(ed)
         if self.zoom:
             ed.zoomIn(self.zoom) if self.zoom > 0 else ed.zoomOut(-self.zoom)
         ed.document().modificationChanged.connect(lambda _m, e=ed: self._refresh_tab_title(e))
@@ -544,9 +553,9 @@ class MainWindow(QMainWindow):
         ed = self.ed
         rich = bool(ed and ed.rich)
         for a in self._format_actions:
-            a.setEnabled(ed is not None and rich)
+            a.setEnabled(ed is not None)
         for w in self._format_widgets:
-            w.setEnabled(rich)
+            w.setEnabled(ed is not None)
         self.a_rich_mode.blockSignals(True)
         self.a_rich_mode.setChecked(rich)
         self.a_rich_mode.blockSignals(False)
@@ -858,24 +867,31 @@ class MainWindow(QMainWindow):
                     pass
 
     # ============================================================ printing
-    def _print_doc(self, printer):
-        if self.ed:
-            self.ed.document().print_(printer)
+    def _printable_doc(self):
+        """A private copy, so printing never disturbs the live editor layout."""
+        return self.ed.document().clone(self) if self.ed else None
 
     def print_doc(self):
         if not self.ed:
             return
-        printer = QPrinter(QPrinter.HighResolution)
-        if QPrintDialog(printer, self).exec_() == QPrintDialog.Accepted:
-            self._print_doc(printer)
+        self._printer = QPrinter(QPrinter.HighResolution)
+        dlg = QPrintDialog(self._printer, self)
+        if dlg.exec_() == QPrintDialog.Accepted:
+            doc = self._printable_doc()
+            doc.print_(self._printer)
+            doc.deleteLater()
 
     def print_preview(self):
         if not self.ed:
             return
-        dlg = QPrintPreviewDialog(QPrinter(QPrinter.HighResolution), self)
-        dlg.paintRequested.connect(self._print_doc)
+        self._printer = QPrinter(QPrinter.HighResolution)
+        doc = self._printable_doc()
+        dlg = QPrintPreviewDialog(self._printer, self)
+        dlg.paintRequested.connect(lambda printer: doc.print_(printer))
         dlg.resize(900, 700)
         dlg.exec_()
+        dlg.deleteLater()
+        doc.deleteLater()
 
     def export_pdf(self):
         ed = self.ed
@@ -890,7 +906,9 @@ class MainWindow(QMainWindow):
         printer = QPrinter(QPrinter.HighResolution)
         printer.setOutputFormat(QPrinter.PdfFormat)
         printer.setOutputFileName(path)
-        ed.document().print_(printer)
+        doc = self._printable_doc()
+        doc.print_(printer)
+        doc.deleteLater()
         self.statusBar().showMessage("Exported %s" % path, 4000)
 
     # ======================================================== edit actions
@@ -929,10 +947,58 @@ class MainWindow(QMainWindow):
         QMessageBox.information(self, "Document Statistics", html)
 
     # ======================================================= format actions
-    def _merge(self, fmt):
-        if self.ed:
-            self.ed.mergeCurrentCharFormat(fmt)
-            self.ed.setFocus()
+    def _merge(self, fmt, whole_doc_ok=False):
+        """Apply a character format. Plain documents offer to become rich first;
+        font family/size on a plain document just restyles the whole document."""
+        ed = self.ed
+        if ed is None:
+            return
+        if not ed.rich:
+            if whole_doc_ok:
+                self._style_plain_document(ed, fmt)
+                return
+            if not self._offer_rich(ed):
+                self._sync_format()
+                return
+        c = ed.textCursor()
+        if not c.hasSelection():
+            # like Word: with no selection, style the word under the cursor too
+            w = QTextCursor(c)
+            w.select(QTextCursor.WordUnderCursor)
+            if w.hasSelection() and w.selectedText().strip():
+                w.mergeCharFormat(fmt)
+        ed.mergeCurrentCharFormat(fmt)
+        ed.setFocus()
+
+    def _offer_rich(self, ed):
+        r = QMessageBox.question(
+            self, "Switch to rich text?",
+            "This is a plain-text document, which can't hold bold, colours, etc.\n"
+            "Switch to rich text mode? (Save as .rtf or .html to keep the formatting.)")
+        if r != QMessageBox.Yes:
+            return False
+        modified = ed.document().isModified()
+        ed.set_rich(True)
+        ed.document().setModified(modified)
+        self._update_mode_actions()
+        return True
+
+    def _style_plain_document(self, ed, fmt):
+        f = QFont(ed.document().defaultFont())
+        if fmt.fontFamily():
+            f.setFamily(fmt.fontFamily())
+        if fmt.fontPointSize() > 0:
+            f.setPointSizeF(fmt.fontPointSize())
+        doc = ed.document()
+        modified = doc.isModified()
+        doc.setDefaultFont(f)
+        ed.setTabStopDistance(ed.fontMetrics().horizontalAdvance(" ") * 4)
+        doc.setModified(modified)
+        ed.viewport().update()
+        ed._gutter.update()
+        self.settings.setValue("plain/font_family", f.family())
+        self.settings.setValue("plain/font_size", f.pointSizeF())
+        ed.setFocus()
 
     def set_bold(self, on):
         f = QTextCharFormat(); f.setFontWeight(QFont.Bold if on else QFont.Normal); self._merge(f)
@@ -965,7 +1031,7 @@ class MainWindow(QMainWindow):
         f = QTextCharFormat(); f.setBackground(QBrush(Qt.NoBrush)); self._merge(f)
 
     def apply_font_family(self):
-        f = QTextCharFormat(); f.setFontFamily(self.font_combo.currentFont().family()); self._merge(f)
+        f = QTextCharFormat(); f.setFontFamily(self.font_combo.currentFont().family()); self._merge(f, whole_doc_ok=True)
 
     def apply_font_size(self):
         try:
@@ -973,13 +1039,13 @@ class MainWindow(QMainWindow):
         except ValueError:
             return
         if 1 <= size <= 400:
-            f = QTextCharFormat(); f.setFontPointSize(size); self._merge(f)
+            f = QTextCharFormat(); f.setFontPointSize(size); self._merge(f, whole_doc_ok=True)
 
     def _sync_format(self):
         ed = self.ed
-        if ed is None or not ed.rich:
+        if ed is None:
             return
-        fmt = ed.currentCharFormat()
+        fmt = ed.currentCharFormat() if ed.rich else type(ed.currentCharFormat())()
         for a, val in ((self.a_bold, fmt.fontWeight() >= QFont.Bold), (self.a_italic, fmt.fontItalic()),
                        (self.a_underline, fmt.fontUnderline()), (self.a_strike, fmt.fontStrikeOut())):
             a.blockSignals(True); a.setChecked(bool(val)); a.blockSignals(False)

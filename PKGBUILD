@@ -1,7 +1,7 @@
 # Maintainer: Saeed Badrelden <you@example.com>
 pkgname=hel-text-editor
 pkgver=2.0.0
-pkgrel=1
+pkgrel=2
 pkgdesc="Fast tabbed text editor for Helwan Linux with first-class Arabic support (RTL, RTF, cp1256)"
 arch=('any')
 url="https://github.com/helwan-linux/helEditor"
