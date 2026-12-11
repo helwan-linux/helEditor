@@ -1,0 +1,15 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Helwan Text Editor
+Name[ar]=محرر حلوان النصي
+Comment=Fast tabbed text editor with first-class Arabic support
+Comment[ar]=محرر نصوص سريع بتبويبات ودعم ممتاز للعربية
+Exec=hel-text-editor %F
+Icon=hel-text-editor
+Terminal=false
+Categories=Utility;TextEditor;
+MimeType=text/plain;text/markdown;text/html;application/rtf;
+Keywords=text;editor;arabic;rtf;markdown;
+StartupNotify=true
+StartupWMClass=hel-text-editor

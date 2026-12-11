@@ -1,37 +1,29 @@
 # Maintainer: Saeed Badrelden <you@example.com>
 pkgname=hel-text-editor
-pkgver=1.0.0
+pkgver=2.0.0
 pkgrel=1
-pkgdesc="A lightweight Python-based text editor for Helwan Linux."
+pkgdesc="Fast tabbed text editor for Helwan Linux with first-class Arabic support (RTL, RTF, cp1256)"
 arch=('any')
 url="https://github.com/helwan-linux/helEditor"
 license=('GPL3')
 depends=('python' 'python-pyqt5')
-source=("https://github.com/helwan-linux/helEditor/archive/refs/heads/main.zip")
+makedepends=()
+source=("$pkgname-$pkgver.zip::https://github.com/helwan-linux/helEditor/archive/refs/heads/main.zip")
 md5sums=('SKIP')
-
-build() {
-  echo "No build step required."
-}
 
 package() {
   cd "$srcdir/helEditor-main/hel-text-editor"
 
-  # نسخ ملفات البرنامج إلى /opt
   install -d "$pkgdir/opt/$pkgname"
-  cp -r src "$pkgdir/opt/$pkgname/"
-  cp -r assets "$pkgdir/opt/$pkgname/"
+  cp -r src assets "$pkgdir/opt/$pkgname/"
+  find "$pkgdir/opt/$pkgname" -name '__pycache__' -type d -prune -exec rm -rf {} +
 
-  # إنشاء ملف desktop
-  install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/hel-text-editor.desktop" <<EOF
-[Desktop Entry]
-Name=Hel Text Editor
-Comment=Simple and fast text editor written in Python
-Exec=python3 /opt/$pkgname/src/main.py
-Icon=/opt/$pkgname/assets/images/splash_screen.png
-Terminal=false
-Type=Application
-Categories=Utility;TextEditor;
-EOF
+  # launcher in PATH:  hel-text-editor [files...]
+  install -Dm755 /dev/stdin "$pkgdir/usr/bin/$pkgname" <<LAUNCHER
+#!/bin/sh
+exec python3 /opt/$pkgname/src/main.py "\$@"
+LAUNCHER
+
+  install -Dm644 hel-text-editor.desktop "$pkgdir/usr/share/applications/$pkgname.desktop"
+  install -Dm644 assets/images/splash_screen.png "$pkgdir/usr/share/pixmaps/$pkgname.png"
 }
-

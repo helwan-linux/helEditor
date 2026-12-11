@@ -1,24 +1,32 @@
-import sys
+"""Helwan Text Editor entry point:  python3 main.py [file ...]"""
 import os
+import sys
+
+# Allow running as a plain script (python3 /opt/hel-text-editor/src/main.py)
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+
+from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QApplication
 
-# تحديد المسار الأساسي للمشروع
-# ده هيخلي بايثون تعرف تدور على الملفات في مجلد src
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
-
-# استيراد الوظائف من الملفات الجديدة باستخدام المسار المطلق
+from src.app_info import APP_ID, APP_NAME, ORG_NAME, VERSION
 from src.main_window import MainWindow
-from src.utils import create_default_icons
+
+
+def main(argv=None):
+    argv = list(sys.argv if argv is None else argv)
+    QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
+    QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps, True)
+    app = QApplication(argv)
+    app.setApplicationName(APP_ID)
+    app.setApplicationDisplayName(APP_NAME)
+    app.setApplicationVersion(VERSION)
+    app.setOrganizationName(ORG_NAME)
+    app.setDesktopFileName("hel-text-editor")
+
+    window = MainWindow(files=[a for a in argv[1:] if not a.startswith("-")])
+    window.show()
+    return app.exec_()
 
 
 if __name__ == "__main__":
-    app = QApplication(sys.argv)
-
-    # أولًا: التأكد من وجود الأيقونات الافتراضية
-    create_default_icons()
-
-    # ثانيًا: إنشاء نافذة التطبيق الرئيسية وتشغيلها
-    main_window = MainWindow()
-    main_window.show()
-
-    sys.exit(app.exec_())
+    sys.exit(main())
